@@ -1,0 +1,781 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>4족보행 로봇 시뮬레이터</title>
+<meta name="claude:search" content="Three.js와 Rapier 물리 엔진으로 만든 4족보행 로봇 시뮬레이터. 30cm 몸통, 2kg 로봇을 키보드나 가상 조이스틱으로 조종하고 트로트, 워크, 바운스 보행을 바꾸며 경사면, 미끄러운 경사면, 계단, 벽, 공과 부딪힌다. 로봇 시야가 빨간 부채꼴로 보인다. Spot이나 Unitree Go1 같은 사족 로봇 데모와 비슷하다.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<style>
+:root{color-scheme:dark;--bg:#0d121b;--panel:rgba(20,27,40,.82);--fg:#e6ebf5;--mut:#8b97ad;--acc:#4cc2ff;--ok:#3ddc84;--bad:#ff5d5d;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Noto Sans KR",sans-serif;overflow:hidden}
+body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+.hud{position:fixed;left:12px;top:calc(12px + env(safe-area-inset-top,0px));background:var(--panel);backdrop-filter:blur(8px);border:1px solid #ffffff1a;border-radius:12px;padding:12px 14px;font-size:13px;width:240px}
+.hud h1{font-size:14px;margin:0 0 8px;color:var(--acc);cursor:pointer}
+.hud.min{width:auto}.hud.min #hb{display:none}
+.spec{color:var(--mut);font-size:11px;margin-bottom:6px}
+.hud label{display:flex;justify-content:space-between;color:var(--mut);margin-top:8px}
+.hud label.chk{justify-content:flex-start;gap:6px;align-items:center}
+.hud input[type=range]{width:100%}
+.row{display:flex;gap:6px;margin-top:8px}
+button{flex:1;background:#243049;color:var(--fg);border:1px solid #ffffff1a;border-radius:8px;padding:6px 4px;cursor:pointer;font-size:12px}
+button.on{background:var(--acc);color:#04202e;font-weight:600}
+.feet{display:grid;grid-template-columns:repeat(2,1fr);gap:4px;margin-top:8px;width:70px}
+.feet i{height:12px;border-radius:4px;background:var(--bad)}
+.feet i.g{background:var(--ok)}
+.help{position:fixed;right:calc(24px + env(safe-area-inset-right,0px));bottom:calc(186px + env(safe-area-inset-bottom,0px));background:var(--panel);border:1px solid #ffffff1a;border-radius:12px;padding:8px 12px;font-size:11px;color:var(--mut);line-height:1.6;max-width:210px;pointer-events:none}
+.help b{color:var(--fg)}
+.stick,.act{display:none;position:fixed;touch-action:none}
+.stick{bottom:calc(28px + env(safe-area-inset-bottom,0px));width:128px;height:128px;border-radius:50%;background:#ffffff12;border:2px solid #ffffff30}
+.stick .knob{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;background:var(--acc);opacity:.75;pointer-events:none}
+.stick small{position:absolute;left:0;right:0;top:-20px;text-align:center;color:var(--mut);font-size:11px}
+#sL{left:calc(24px + env(safe-area-inset-left,0px))}
+#sR{right:calc(24px + env(safe-area-inset-right,0px))}
+.act{left:calc(24px + env(safe-area-inset-left,0px));bottom:calc(186px + env(safe-area-inset-bottom,0px));gap:6px;flex-wrap:wrap;max-width:150px}
+.act button.on{background:var(--acc);color:#04202e}
+.jybtn{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(10px + env(safe-area-inset-bottom,0px));width:44px;height:44px;border-radius:50%;flex:none;font-size:18px;background:var(--panel);z-index:5;touch-action:none}
+.jybtn.on{background:var(--acc)}
+.act button{width:44px;height:44px;border-radius:50%;font-size:17px;flex:none;background:var(--panel)}
+.rcol{position:fixed;right:12px;top:calc(12px + env(safe-area-inset-top,0px));display:flex;flex-direction:column;gap:8px;align-items:flex-end}
+.mini{background:var(--panel);border:1px solid #ffffff1a;border-radius:12px;padding:6px;pointer-events:none}
+.mapbox{width:150px;height:150px;border-radius:50%;background:var(--panel);border:2px solid #ffffff30;cursor:pointer;overflow:hidden}
+.mapbox canvas{width:100%;height:100%;display:block}
+#mapov{display:none;position:fixed;inset:0;background:#000000b0;z-index:20;align-items:center;justify-content:center}
+#mapov.on{display:flex}
+.mapwrap{position:relative;width:min(88vw,80vh,640px);background:var(--panel);border:1px solid #ffffff30;border-radius:14px;padding:8px;box-sizing:border-box}
+.mapwrap canvas{width:100%;display:block;border-radius:10px;touch-action:none;cursor:crosshair}
+#mapx{position:absolute;right:12px;top:12px;width:34px;height:34px;flex:none;border-radius:50%;font-size:16px;z-index:2;background:#000000b0}
+.mapcap{display:flex;gap:8px;align-items:center;justify-content:center;font-size:12px;color:var(--mut);padding-top:6px}
+.mapcap button{flex:none;padding:4px 10px}
+@media(max-width:600px){.mapbox{width:104px;height:104px}}
+.mini canvas{width:170px;height:130px;display:block}
+.mini span{font-size:10px;color:var(--mut);display:block;text-align:center}
+.hud small{color:var(--mut)}
+@media(max-width:600px){.mini canvas{width:120px;height:92px}}
+#err{display:none;position:fixed;inset:40% 10% auto;background:#3b1418;border:1px solid var(--bad);padding:16px;border-radius:12px;text-align:center}
+body.js .stick{display:block}body.js .act{display:flex}
+
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="hud">
+  <h1 id="hh">QUADRUPED SIM ▾</h1><div id="hb">
+  <div class="spec">몸통 30×15×8cm · 2kg · 다리 12+12cm</div>
+  <div>속도 <b id="spd">0.00</b> m/s · <span id="gn">Trot</span></div>
+  <div>전방 장애물 <b id="dist">없음</b></div>
+  <div>자율주행 <b id="ap">꺼짐</b></div>
+  <div class="feet"><i id="f0"></i><i id="f1"></i><i id="f2"></i><i id="f3"></i></div>
+  <div class="row"><button id="gt" class="on">Trot</button><button id="gw">Walk</button><button id="gb">Bounce</button></div>
+  <label>속도 배율 <span id="vs">1.0</span></label><input id="sp" type="range" min="0.5" max="2" step="0.1" value="1">
+  <label>발 높이 <span id="vh">0.04</span></label><input id="sh" type="range" min="0.02" max="0.08" step="0.01" value="0.04">
+  <label>관성 <span id="vi">0.5</span></label><input id="si" type="range" min="0" max="1" step="0.05" value="0.5">
+  <label>발 마찰 μ <span><span id="vm">1.0</span> <small>(유효 <span id="mu">1.00</span>)</small></span></label><input id="fm" type="range" min="0.2" max="3" step="0.1" value="1">
+  <label>점프 높이 <span id="vj">18 cm</span></label><input id="sj" type="range" min="0.05" max="0.35" step="0.01" value="0.18">
+  <label class="chk"><input type="checkbox" id="fv" checked> 로봇 시야 표시 (빨강)</label>
+  <div class="row"><button id="b1">작은 공 1kg (F)</button><button id="b5">큰 공 5kg (G)</button></div>
+  <div class="row"><button id="jp">점프 (Space)</button><button id="reset">리셋 (R)</button></div>
+  <div class="row"><button id="rn">달리기: OFF</button><button id="jy">조이스틱: OFF</button></div>
+</div></div>
+<div class="rcol">
+<div class="mini"><canvas id="mini"></canvas><span>빨강=충돌 · 파랑=움직이는 관절</span></div>
+<div class="mapbox" id="mapbox" title="눌러서 지도 크게 보기"><canvas id="map" width="260" height="260"></canvas></div>
+</div>
+<div id="mapov"><div class="mapwrap"><button id="mapx">✕</button><canvas id="mapbig" width="640" height="640"></canvas><div class="mapcap"><span>지도를 누르면 그곳으로 자율주행</span><button id="gcancel">목표 취소</button></div></div></div>
+<div class="stick" id="sL"><small>이동</small><div class="knob"></div></div>
+<div class="stick" id="sR"><small>회전</small><div class="knob"></div></div>
+<button id="jy2" class="jybtn" title="조이스틱 켜기/끄기">🕹</button>
+<div class="act"><button id="mb">🎾</button><button id="mg">⚽</button><button id="mj">⤴</button><button id="mrun">🏃</button><button id="mr">↺</button></div>
+<div class="help"><b>W / S</b> 전진 / 후진 &nbsp; <b>A / D</b> 회전<br><b>Q / E</b> 좌우 이동 &nbsp; <b>Shift</b> 빠르게<br><b>F / G</b> 작은 공 / 큰 공 &nbsp; <b>R</b> 리셋<br>드래그: 카메라 · 휠: 줌</div>
+<div id="err">Rapier 물리 엔진을 불러오지 못했습니다. 네트워크를 확인하고 새로고침하세요.</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script type="module">
+const $=id=>document.getElementById(id);
+let RAPIER;
+try{
+  const m=await import('https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.14.0/rapier.es.js');
+  RAPIER=m.default||m; await RAPIER.init();
+}catch(e){ $('err').style.display='block'; throw e; }
+
+/* ---------- 로봇 제원 (단위: m, kg) ---------- */
+const BODY={l:0.30,w:0.15,h:0.08,mass:2};
+const L1=0.12,L2=0.12,HIP_Y=-0.02,STAND=0.19,FOOT_R=0.015;
+
+/* ---------- Three.js 장면 ---------- */
+const canvas=$('c');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled=true;
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x0d121b);
+scene.fog=new THREE.Fog(0x0d121b,6,20);
+const camera=new THREE.PerspectiveCamera(55,1,0.02,60);
+scene.add(new THREE.HemisphereLight(0xbcd7ff,0x1a2233,0.8));
+const sun=new THREE.DirectionalLight(0xffffff,0.9);
+sun.castShadow=true; sun.shadow.mapSize.set(2048,2048);
+Object.assign(sun.shadow.camera,{left:-4,right:4,top:4,bottom:-4,near:0.5,far:25});
+scene.add(sun,sun.target);
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(40,40),new THREE.MeshStandardMaterial({color:0x1a2234,roughness:1}));
+ground.rotation.x=-Math.PI/2; ground.receiveShadow=true; scene.add(ground);
+scene.add(new THREE.GridHelper(40,160,0x2f3d5c,0x222c42));
+
+/* ---------- Rapier 월드 ---------- */
+const world=new RAPIER.World({x:0,y:-9.81,z:0});
+const isFixed=c=>{const p=c.parent();return !!p&&p.isFixed();};
+const slipSet=new Set();
+const gb=world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+world.createCollider(RAPIER.ColliderDesc.cuboid(20,0.5,20).setTranslation(0,-0.5,0).setFriction(1),gb);
+
+function addBox(size,pos,color){
+  const b=world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(...pos));
+  world.createCollider(RAPIER.ColliderDesc.cuboid(size[0]/2,size[1]/2,size[2]/2).setFriction(1),b);
+  const m=new THREE.Mesh(new THREE.BoxGeometry(...size),new THREE.MeshStandardMaterial({color,roughness:.8}));
+  m.position.set(...pos); m.castShadow=m.receiveShadow=true; scene.add(m);
+}
+/* 직각삼각형 장애물: 길이 L, 높이 H, 폭 W. +x 방향으로 올라가는 경사 */
+const RAMP={L:1.2,H:0.25,W:0.8};
+const SLOPE_SIN=Math.sin(Math.atan(RAMP.H/RAMP.L));
+function addWedge(x0,zc,color,slip){
+  const {L,H,W}=RAMP;
+  const b=world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(x0,0,zc));
+  const pts=new Float32Array([0,0,-W/2,L,0,-W/2,L,H,-W/2,0,0,W/2,L,0,W/2,L,H,W/2]);
+  let cd=RAPIER.ColliderDesc.convexHull(pts).setFriction(slip?0:1);
+  if(slip)cd=cd.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
+  const col=world.createCollider(cd,b); if(slip)slipSet.add(col.handle);
+  const sh=new THREE.Shape();sh.moveTo(0,0);sh.lineTo(L,0);sh.lineTo(L,H);sh.lineTo(0,0);
+  const g=new THREE.ExtrudeGeometry(sh,{depth:W,bevelEnabled:false});g.translate(0,0,-W/2);
+  const m=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color,roughness:slip?.15:.8,metalness:slip?.4:.1,side:THREE.DoubleSide}));
+  m.position.set(x0,0,zc);m.castShadow=m.receiveShadow=true;scene.add(m);
+}
+addWedge(1.0,0,0x3a4d73,false);       // 일반 직각삼각형
+addWedge(1.0,-1.1,0x58c8e8,true);     // 미끄러운 직각삼각형 (마찰 0)
+for(let i=0;i<6;i++){const h=0.03*(i+1);addBox([0.25,h,0.8],[1.0+0.25*(i+0.5),h/2,1.1],0x4a5f8c);} // 단당 3cm 계단
+addBox([0.05,0.6,1.6],[-1.4,0.3,0],0xb04a4a); // 높이 60cm 벽
+/* 사방팔방 벽 */
+function addWall(x,z,len,ang,h=0.6,color=0x9a4a5a){
+  const q=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),ang);
+  const b=world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(x,h/2,z).setRotation({x:q.x,y:q.y,z:q.z,w:q.w}));
+  world.createCollider(RAPIER.ColliderDesc.cuboid(len/2,h/2,0.025).setFriction(1),b);
+  const m=new THREE.Mesh(new THREE.BoxGeometry(len,h,0.05),new THREE.MeshStandardMaterial({color,roughness:.7}));
+  m.position.set(x,h/2,z);m.quaternion.copy(q);m.castShadow=m.receiveShadow=true;scene.add(m);
+}
+[[3.4,0,2.0,Math.PI/2],[-3.0,2.0,2.4,0],[-3.2,-2.2,2.0,Math.PI/2],[0,3.4,2.6,0],[2.8,3.0,1.6,Math.PI/4],
+ [3.0,-3.0,1.8,-Math.PI/4],[0,-3.4,2.4,0],[-1.0,-1.9,1.2,Math.PI/3],[1.5,-2.2,1.4,0],[-1.0,1.4,1.0,-0.5],
+ [3.8,-1.6,1.2,Math.PI/2],[-3.8,0.2,1.4,Math.PI/2],[-2.0,3.6,1.2,Math.PI/6],[2.2,2.4,0.9,Math.PI/2]].forEach(w=>addWall(...w));
+/* 맵 한계: 투명벽 (충돌체 + 희미한 경계 표시) */
+const LIM=4.5;
+[[1,0],[-1,0],[0,1],[0,-1]].forEach(([sx,sz])=>{
+  const b=world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(sx*(LIM+0.1),0.75,sz*(LIM+0.1)));
+  world.createCollider(RAPIER.ColliderDesc.cuboid(sx?0.1:LIM+0.2,0.75,sz?0.1:LIM+0.2).setFriction(0),b);
+  const m=new THREE.Mesh(new THREE.PlaneGeometry(2*LIM,0.8),new THREE.MeshBasicMaterial({color:0x4cc2ff,transparent:true,opacity:.07,side:THREE.DoubleSide,depthWrite:false}));
+  m.position.set(sx*LIM,0.4,sz*LIM);m.rotation.y=sx?Math.PI/2:0;scene.add(m);
+});
+scene.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-LIM,0.003,-LIM),new THREE.Vector3(LIM,0.003,-LIM),new THREE.Vector3(LIM,0.003,LIM),new THREE.Vector3(-LIM,0.003,LIM)]),new THREE.LineBasicMaterial({color:0x4cc2ff,transparent:true,opacity:.5})));
+
+/* 동적 물체 (공) */
+const dyn=[];
+function addBall(pos,vel,r,mass,color,temp){
+  const b=world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(...pos).setLinvel(...vel).setCanSleep(false));
+  world.createCollider(RAPIER.ColliderDesc.ball(r).setMass(mass).setRestitution(0.4).setFriction(0.8),b);
+  const m=new THREE.Mesh(new THREE.SphereGeometry(r,28,18),new THREE.MeshStandardMaterial({color,roughness:.4}));
+  m.castShadow=true; scene.add(m); dyn.push({b,m,init:temp?null:pos,temp});
+}
+addBall([-0.6,0.15,0.7],[0,0,0],0.15,5,0xff7a5c,false);   // 큰 공 5kg
+addBall([-0.6,0.06,-0.7],[0,0,0],0.06,1,0xffb347,false);  // 작은 공 1kg
+
+/* ---------- 로봇 ---------- */
+const robot=new THREE.Group(); robot.rotation.order='YZX'; scene.add(robot);
+const body=world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0,0.25,0).enabledRotations(false,true,false).setCanSleep(false));
+const torsoCol=world.createCollider(RAPIER.ColliderDesc.cuboid(BODY.l/2,BODY.h/2,BODY.w/2).setMass(BODY.mass).setFriction(0.2).setCollisionGroups(0x0001FFFB),body);
+
+const mat=(c,r=.5)=>new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:.2});
+const mm=(c,r=.4,m=.6,em=0,ec=0)=>new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:m,emissive:ec,emissiveIntensity:em});
+const dark=mm(0x2c3139,.5,.5),gray=mm(0x9aa1ab,.5,.35),lgray=mm(0xc2c7cf,.45,.25),dgray=mm(0x5b626d,.5,.45),glass=mm(0x07090c,.12,.9),accM=mm(0xc9ced6,.35,.5);
+const torso=new THREE.Mesh(new THREE.BoxGeometry(BODY.l,BODY.h,BODY.w),gray);torso.castShadow=true;robot.add(torso);
+const part=(g,m,x,y,z)=>{const o=new THREE.Mesh(g,m);o.position.set(x,y,z);o.castShadow=true;robot.add(o);return o;};
+const led=c=>new THREE.MeshStandardMaterial({color:c,emissive:c,emissiveIntensity:1.5});
+// 외장 (Unitree Go1 / ANYmal 계열: 회색 모노톤 쉘)
+part(new THREE.BoxGeometry(0.24,0.016,0.13),lgray,-0.01,0.047,0);              // 상판 커버
+part(new THREE.BoxGeometry(0.05,0.07,0.152),dgray,0.145,0,0);                  // 전면 헤드 모듈
+part(new THREE.BoxGeometry(0.05,0.07,0.152),dgray,-0.145,0,0);                 // 후면 모듈
+part(new THREE.BoxGeometry(0.16,0.02,0.10),dark,0,-0.05,0);                    // 하부 배터 팩
+[-1,1].forEach(sd=>{part(new THREE.BoxGeometry(0.12,0.03,0.003),dark,0,0.002,sd*0.0765);}); // 측면 통풍 패널
+// 센서: 전면 스테레오 깊이 카메라 + IR 표시등
+part(new THREE.BoxGeometry(0.012,0.03,0.09),glass,0.176,0.004,0);
+[-1,1].forEach(sd=>{part(new THREE.CylinderGeometry(0.009,0.009,0.006,16).rotateZ(Math.PI/2),dark,0.182,0.004,sd*0.03);});
+part(new THREE.SphereGeometry(0.003,8,6),led(0xff3030),0.183,0.016,0);
+// 초음파 근접 센서 (전/후/측면)
+[-1,1].forEach(sd=>{
+  part(new THREE.CylinderGeometry(0.008,0.008,0.006,14).rotateZ(Math.PI/2),glass,0.172,-0.024,sd*0.062);
+  part(new THREE.CylinderGeometry(0.008,0.008,0.006,14).rotateZ(Math.PI/2),glass,-0.172,-0.024,sd*0.062);
+  part(new THREE.CylinderGeometry(0.008,0.008,0.006,14).rotateX(Math.PI/2),glass,0.1,-0.02,sd*0.0785);
+  part(new THREE.CylinderGeometry(0.008,0.008,0.006,14).rotateX(Math.PI/2),glass,-0.1,-0.02,sd*0.0785);
+});
+part(new THREE.CylinderGeometry(0.008,0.008,0.006,14).rotateZ(Math.PI/2),dark,-0.172,0.01,0); // 후방 카메라
+part(new THREE.CylinderGeometry(0.018,0.018,0.01,18),lgray,-0.09,0.06,0);      // GPS 플래트
+const lidar=new THREE.Group();lidar.position.set(0.06,0.055,0);robot.add(lidar);  // 상단 회전 라이다
+lidar.add(new THREE.Mesh(new THREE.CylinderGeometry(0.026,0.026,0.012,20),dgray));
+const lidarHead=new THREE.Mesh(new THREE.CylinderGeometry(0.02,0.022,0.02,20),mm(0x15181d,.3,.7,1,0xff2a2a));lidarHead.position.y=0.016;lidar.add(lidarHead);
+const fin=new THREE.Mesh(new THREE.BoxGeometry(0.048,0.005,0.004),lgray);fin.position.y=0.028;lidar.add(fin);
+
+const footCols=[];
+const HX=0.12,HZ=BODY.w/2+0.02;
+const legDefs=[[HX,-HZ],[HX,HZ],[-HX,-HZ],[-HX,HZ]]; // FL FR RL RR
+const legs=legDefs.map(([hx,hz])=>{
+  const th=new THREE.Mesh(new THREE.CylinderGeometry(0.017,0.013,1,14),mm(0x6b727d,.5,.45));
+  const sh=new THREE.Mesh(new THREE.CylinderGeometry(0.012,0.008,1,14),lgray);
+  const kn=new THREE.Mesh(new THREE.CylinderGeometry(0.022,0.022,0.036,18).rotateX(Math.PI/2),dark);
+  const kr=new THREE.Mesh(new THREE.TorusGeometry(0.022,0.004,8,24),accM);kr.position.z=Math.sign(hz)*0.019;kn.add(kr);
+  const hm=new THREE.Mesh(new THREE.CylinderGeometry(0.026,0.026,0.042,18).rotateX(Math.PI/2),dark);hm.position.set(hx,HIP_Y,hz);hm.castShadow=true;robot.add(hm);
+  const hr=new THREE.Mesh(new THREE.TorusGeometry(0.026,0.004,8,24),accM);hr.position.set(hx,HIP_Y,hz+Math.sign(hz)*0.023);robot.add(hr);
+  const ft=new THREE.Mesh(new THREE.SphereGeometry(FOOT_R,14,10),new THREE.MeshStandardMaterial({color:0x111111,roughness:.5}));
+  [th,sh,kn,ft].forEach(m=>{m.castShadow=true;robot.add(m);});
+  // 다리 충돌체: 키네마틱 캡슐 (공과만 충돌, 몸통과는 충돌하지 않음)
+  const mk=len=>{const b=world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());
+    footCols.push(world.createCollider(RAPIER.ColliderDesc.capsule(len/2-0.012,0.012).setCollisionGroups(0x00040002).setFriction(1),b));return b;};
+  return {hx,hz,hip:new THREE.Vector3(hx,HIP_Y,hz),th,sh,kn,ft,capT:mk(L1),capS:mk(L2)};
+});
+
+/* 로봇 시야 (빨강 부채꼴, 수평 레이 스캔) */
+const NR=32,FOV=Math.PI/2,RANGE=1.5;
+const fanPos=new Float32Array((NR+2)*3);
+const posAttr=new THREE.BufferAttribute(fanPos,3);
+const fanGeo=new THREE.BufferGeometry();fanGeo.setAttribute('position',posAttr);
+const fi=[];for(let i=0;i<NR;i++)fi.push(0,i+1,i+2);fanGeo.setIndex(fi);
+const fan=new THREE.Mesh(fanGeo,new THREE.MeshBasicMaterial({color:0xff2d2d,transparent:true,opacity:.2,side:THREE.DoubleSide,depthWrite:false}));
+const lineGeo=new THREE.BufferGeometry();lineGeo.setAttribute('position',posAttr);
+const fanLine=new THREE.LineLoop(lineGeo,new THREE.LineBasicMaterial({color:0xff4040}));
+fan.frustumCulled=fanLine.frustumCulled=false;scene.add(fan,fanLine);
+let fovOn=true;
+const notLeg=c=>{const p=c.parent();return !p||!p.isKinematic();};
+const rayA=new Float32Array(NR+1),rayD=new Float32Array(NR+1).fill(RANGE),rayH=new Uint8Array(NR+1);
+const MC=0.1,MN=100,MH=5,memo=new Uint8Array(MN*MN); // 탐색 지도 메모리: 0 미탐색, 1 빈 공간, 2 장애물
+const cellIdx=(x,z)=>{const ix=Math.floor((x+MH)/MC),iz=Math.floor((z+MH)/MC);return ix<0||iz<0||ix>=MN||iz>=MN?-1:iz*MN+ix;};
+function markRay(ox,oz,dx,dz,t,hit){
+  for(let st=0.1;st<t-0.12;st+=0.1){const ci=cellIdx(ox+dx*st,oz+dz*st);if(ci>=0)memo[ci]=1;}
+  if(hit){const ci=cellIdx(ox+dx*t,oz+dz*t);if(ci>=0)memo[ci]=2;}
+}
+function updateFan(p,yaw){
+  const ox=p.x+Math.cos(yaw)*(BODY.l/2),oz=p.z-Math.sin(yaw)*(BODY.l/2),oy=p.y;
+  fanPos[0]=ox;fanPos[1]=oy;fanPos[2]=oz;
+  let near=RANGE;
+  for(let i=0;i<=NR;i++){
+    const a=yaw+FOV/2-FOV*i/NR,dx=Math.cos(a),dz=-Math.sin(a);
+    const hit=world.castRay(new RAPIER.Ray({x:ox,y:oy,z:oz},{x:dx,y:0,z:dz}),RANGE,true,undefined,undefined,undefined,body,notLeg);
+    const t=hit?(hit.timeOfImpact??hit.toi):RANGE;
+    if(hit&&t<near)near=t;
+    rayA[i]=FOV/2-FOV*i/NR;rayD[i]=t;rayH[i]=hit?1:0;
+    for(let st=0.1;st<t-0.12;st+=0.1){const ci=cellIdx(ox+dx*st,oz+dz*st);if(ci>=0)memo[ci]=1;}
+    if(hit){const ci=cellIdx(ox+dx*t,oz+dz*t);if(ci>=0)memo[ci]=2;}
+    fanPos[(i+1)*3]=ox+dx*t;fanPos[(i+1)*3+1]=oy;fanPos[(i+1)*3+2]=oz+dz*t;
+  }
+  posAttr.needsUpdate=true;
+  $('dist').textContent=near<RANGE?near.toFixed(2)+' m':'없음';
+}
+
+/* ---------- 보행 설정 ---------- */
+const gaits={
+  trot:{name:'Trot',duty:0.5,freq:3.0,off:[0,0.5,0.5,0]},
+  walk:{name:'Walk',duty:0.75,freq:1.8,off:[0,0.5,0.75,0.25]},
+  bounce:{name:'Bounce',duty:0.45,freq:2.6,off:[0,0,0.5,0.5],bound:true}
+};
+const gaitBtn={trot:'gt',walk:'gw',bounce:'gb'};
+let gait=gaits.trot, stepH=0.04, speedMul=1, phase=0, slipF=0, inertia=0.5, footMu=1, muEff=1, jumpH=0.18, jumpPush=0, runOn=false;
+const cmd={vx:0,vz:0,w:0}, keys={}, joy={f:0,s:0,t:0}, auto={f:0,s:0,t:0}, jump={state:'idle',t:0,vy:0,h:0.18};
+let goal=null;
+addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='Space'){e.preventDefault();doJump();}if(e.code==='KeyF')throwBall(false);if(e.code==='KeyG')throwBall(true);if(e.code==='KeyR')resetAll();});
+addEventListener('keyup',e=>keys[e.code]=false);
+
+function setGait(k){gait=gaits[k];for(const n in gaitBtn)$(gaitBtn[n]).classList.toggle('on',n===k);$('gn').textContent=gait.name;}
+$('gt').onclick=()=>setGait('trot');$('gw').onclick=()=>setGait('walk');$('gb').onclick=()=>setGait('bounce');
+$('sp').oninput=e=>{speedMul=+e.target.value;$('vs').textContent=speedMul.toFixed(1);};
+$('sh').oninput=e=>{stepH=+e.target.value;$('vh').textContent=stepH.toFixed(2);};
+$('si').oninput=e=>{inertia=+e.target.value;$('vi').textContent=inertia.toFixed(2);};
+$('fm').oninput=e=>{footMu=+e.target.value;$('vm').textContent=footMu.toFixed(1);footCols.forEach(c=>c.setFriction(footMu));};
+$('sj').oninput=e=>{jumpH=+e.target.value;$('vj').textContent=Math.round(jumpH*100)+' cm';};
+$('fv').onchange=e=>{fovOn=e.target.checked;fan.visible=fanLine.visible=fovOn;};
+$('b1').onclick=$('mb').onclick=()=>throwBall(false);
+$('b5').onclick=$('mg').onclick=()=>throwBall(true);
+$('reset').onclick=$('mr').onclick=()=>resetAll();
+$('jp').onclick=$('mj').onclick=()=>doJump();
+function setRun(v){runOn=v;$('rn').textContent='달리기: '+(v?'ON':'OFF');$('rn').classList.toggle('on',v);$('mrun').classList.toggle('on',v);}
+$('rn').onclick=$('mrun').onclick=()=>setRun(!runOn);
+function setSticks(v){
+  document.body.classList.toggle('js',v);
+  $('jy').textContent='조이스틱: '+(v?'ON':'OFF');$('jy').classList.toggle('on',v);$('jy2').classList.toggle('on',v);
+  if(!v){joy.f=joy.s=joy.t=0;}
+}
+$('jy').onclick=$('jy2').onclick=()=>setSticks(!document.body.classList.contains('js'));
+setSticks(matchMedia('(pointer:coarse)').matches);
+
+const hud=document.querySelector('.hud');
+if(matchMedia('(pointer:coarse)').matches)hud.classList.add('min');
+$('hh').onclick=()=>{hud.classList.toggle('min');$('hh').textContent='QUADRUPED SIM '+(hud.classList.contains('min')?'▸':'▾');};
+function makeStick(el,onChange){
+  const knob=el.querySelector('.knob');let id=null;
+  const upd=e=>{
+    const r=el.getBoundingClientRect(),R=r.width/2;
+    let x=(e.clientX-r.left-R)/R,y=(e.clientY-r.top-R)/R;
+    const m=Math.hypot(x,y);if(m>1){x/=m;y/=m;}
+    knob.style.transform=`translate(${x*R*0.7}px,${y*R*0.7}px)`;
+    onChange(Math.abs(x)<0.12?0:x,Math.abs(y)<0.12?0:y);
+  };
+  const end=e=>{if(e.pointerId!==id)return;id=null;knob.style.transform='';onChange(0,0);};
+  el.addEventListener('pointerdown',e=>{id=e.pointerId;el.setPointerCapture(id);upd(e);e.preventDefault();});
+  el.addEventListener('pointermove',e=>{if(e.pointerId===id)upd(e);});
+  el.addEventListener('pointerup',end);el.addEventListener('pointercancel',end);
+}
+makeStick($('sL'),(x,y)=>{joy.s=x;joy.f=-y;});
+makeStick($('sR'),(x)=>{joy.t=-x;});
+
+function yawOf(){const q=body.rotation();return 2*Math.atan2(q.y,q.w);}
+function doJump(h=jumpH){if(jump.state==='idle'){jump.state='crouch';jump.t=0.12;jump.h=h;}}
+function throwBall(big){
+  const p=body.translation(),y=yawOf(),fx=Math.cos(y),fz=-Math.sin(y);
+  addBall([p.x+fx*1.2,0.6,p.z+fz*1.2],[-fx*2,0.5,-fz*2],big?0.15:0.06,big?5:1,big?0xff7a5c:0xffb347,true);
+  if(dyn.filter(d=>d.temp).length>6){const o=dyn.findIndex(d=>d.temp);scene.remove(dyn[o].m);world.removeRigidBody(dyn[o].b);dyn.splice(o,1);}
+}
+function resetAll(){
+  jump.state='idle';goal=null;path=null;
+  body.setTranslation({x:0,y:0.25,z:0},true);body.setRotation({x:0,y:0,z:0,w:1},true);
+  body.setLinvel({x:0,y:0,z:0},true);body.setAngvel({x:0,y:0,z:0},true);
+  for(let i=dyn.length-1;i>=0;i--){const d=dyn[i];
+    if(d.temp){scene.remove(d.m);world.removeRigidBody(d.b);dyn.splice(i,1);}
+    else{d.b.setTranslation({x:d.init[0],y:d.init[1],z:d.init[2]},true);d.b.setRotation({x:0,y:0,z:0,w:1},true);d.b.setLinvel({x:0,y:0,z:0},true);d.b.setAngvel({x:0,y:0,z:0},true);}}
+}
+
+/* 지면 높이 레이캐스트 (고정 지형만) + 미끄러운 면 감지 */
+let hitSlip=false,rayTop=3;
+function groundAt(x,z){
+  const hit=world.castRay(new RAPIER.Ray({x,y:rayTop,z},{x:0,y:-1,z:0}),6,false,undefined,undefined,undefined,undefined,isFixed);
+  if(!hit){hitSlip=false;return 0;}
+  hitSlip=slipSet.has(hit.collider.handle);
+  return rayTop-(hit.timeOfImpact??hit.toi);
+}
+
+/* ---------- 다리 IK ---------- */
+const Y=new THREE.Vector3(0,1,0);
+function seg(m,a,b){
+  const d=new THREE.Vector3().subVectors(b,a),len=d.length();
+  m.position.copy(a).addScaledVector(d,.5);m.scale.set(1,len,1);
+  m.quaternion.setFromUnitVectors(Y,d.normalize());
+}
+const _q=new THREE.Quaternion();
+function syncCap(b,a,c){
+  const wa=robot.localToWorld(a.clone()),wb=robot.localToWorld(c.clone());
+  const m=wa.clone().add(wb).multiplyScalar(.5);
+  _q.setFromUnitVectors(Y,wb.sub(wa).normalize());
+  b.setNextKinematicTranslation({x:m.x,y:m.y,z:m.z});
+  b.setNextKinematicRotation({x:_q.x,y:_q.y,z:_q.z,w:_q.w});
+}
+function solveLeg(leg,foot){
+  const d=new THREE.Vector3().subVectors(foot,leg.hip);
+  let dist=d.length();const max=L1+L2-0.003;
+  if(dist>max){d.multiplyScalar(max/dist);dist=max;}
+  if(dist<0.05){d.setLength(0.05);dist=0.05;}
+  const dir=d.clone().divideScalar(dist);
+  const a=(L1*L1-L2*L2+dist*dist)/(2*dist);
+  const h=Math.sqrt(Math.max(L1*L1-a*a,0));
+  const back=new THREE.Vector3(-1,0,0);back.addScaledVector(dir,-back.dot(dir)).normalize();
+  const knee=leg.hip.clone().addScaledVector(dir,a).addScaledVector(back,h);
+  const end=leg.hip.clone().add(d);
+  seg(leg.th,leg.hip,knee);seg(leg.sh,knee,end);
+  syncCap(leg.capT,leg.hip,knee);syncCap(leg.capS,knee,end);
+  leg.kn.position.copy(knee);leg.ft.position.copy(end);
+}
+
+/* ---------- 미니 뷰: 회색 로봇, 움직이는 관절은 빨강 ---------- */
+const miniCv=$('mini'),miniR=new THREE.WebGLRenderer({canvas:miniCv,antialias:true,alpha:true});
+miniR.setPixelRatio(Math.min(devicePixelRatio,2));miniR.setClearColor(0x000000,0);
+const miniScene=new THREE.Scene(),miniCam=new THREE.PerspectiveCamera(35,170/130,0.05,5);
+miniScene.add(new THREE.HemisphereLight(0xffffff,0x444455,1.1));
+const mdl=new THREE.DirectionalLight(0xffffff,.6);mdl.position.set(1,2,1);miniScene.add(mdl);
+miniCam.position.set(0.55,0.32,0.62);miniCam.lookAt(0,-0.08,0);
+const GRAY=0x9aa3b2,RED=0xff3030,BLUE=0x3aa0ff;
+const gm=()=>new THREE.MeshStandardMaterial({color:GRAY,roughness:.6});
+const mRobot=new THREE.Group();miniScene.add(mRobot);
+const mTorso=new THREE.Mesh(new THREE.BoxGeometry(BODY.l,BODY.h,BODY.w),gm());mRobot.add(mTorso);
+const mLegs=legs.map(()=>{
+  const th=new THREE.Mesh(new THREE.CylinderGeometry(0.011,0.011,1,8),gm());
+  const sh=new THREE.Mesh(new THREE.CylinderGeometry(0.009,0.009,1,8),gm());
+  const hj=new THREE.Mesh(new THREE.SphereGeometry(0.022,12,10),gm());
+  const kj=new THREE.Mesh(new THREE.SphereGeometry(0.02,12,10),gm());
+  const ft=new THREE.Mesh(new THREE.SphereGeometry(0.014,10,8),gm());
+  mRobot.add(th,sh,hj,kj,ft);
+  return {th,sh,hj,kj,ft,pa:null,pk:null,va:0,vk:0};
+});
+const angDiff=(a,b)=>{let d=a-b;while(d>Math.PI)d-=2*Math.PI;while(d<-Math.PI)d+=2*Math.PI;return d;};
+function updateMini(dt,rock){
+  mRobot.rotation.set(tilt.r,0,tilt.p+rock);
+  mTorso.material.color.setHex(torsoHit?RED:GRAY);
+  legs.forEach((l,i)=>{
+    const m=mLegs[i],hip=l.hip,kn=l.kn.position,ft=l.ft.position;
+    const aH=Math.atan2(kn.x-hip.x,-(kn.y-hip.y));
+    const v1x=kn.x-hip.x,v1y=kn.y-hip.y,v2x=ft.x-kn.x,v2y=ft.y-kn.y;
+    const aK=Math.atan2(v1x*v2y-v1y*v2x,v1x*v2x+v1y*v2y);
+    if(m.pa!==null&&dt>0){
+      m.va+=(Math.abs(angDiff(aH,m.pa))/dt-m.va)*0.25;
+      m.vk+=(Math.abs(angDiff(aK,m.pk))/dt-m.vk)*0.25;
+    }
+    m.pa=aH;m.pk=aK;
+    m.hj.material.color.setHex(m.va>0.5?BLUE:GRAY);
+    m.kj.material.color.setHex(m.vk>0.5?BLUE:GRAY);
+    m.th.material.color.setHex(hitFlags[2*i]?RED:GRAY);
+    m.sh.material.color.setHex(hitFlags[2*i+1]?RED:GRAY);
+    m.hj.position.copy(hip);m.kj.position.copy(kn);m.ft.position.copy(ft);
+    seg(m.th,hip,kn);seg(m.sh,kn,ft);
+  });
+  miniR.render(miniScene,miniCam);
+}
+
+/* ---------- 지도 + 규칙 기반 자율주행 ---------- */
+const mapC=$('map'),mx=mapC.getContext('2d'),bigC=$('mapbig'),bx=bigC.getContext('2d'),mapOv=$('mapov');
+$('mapbox').onclick=()=>mapOv.classList.add('on');
+$('mapx').onclick=()=>mapOv.classList.remove('on');
+$('gcancel').onclick=()=>{goal=null;};
+bigC.addEventListener('pointerup',e=>{
+  const r=bigC.getBoundingClientRect();
+  goal={x:(e.clientX-r.left)/r.width*2*MH-MH,z:(e.clientY-r.top)/r.height*2*MH-MH};planT=0;path=null;
+  goal.x=clamp(goal.x,-LIM+0.35,LIM-0.35);goal.z=clamp(goal.z,-LIM+0.35,LIM-0.35);
+});
+function drawMini(p,yaw){
+  const W=mapC.width,cx=W/2,sc=(cx-8)/(RANGE+0.2),c=Math.cos(yaw),s=Math.sin(yaw),oy=BODY.l/2;
+  mx.clearRect(0,0,W,W);
+  mx.fillStyle='#0b1019';mx.beginPath();mx.arc(cx,cx,cx,0,7);mx.fill();
+  mx.strokeStyle='#ffffff22';mx.lineWidth=1;
+  for(const r of [0.5,1,1.5]){mx.beginPath();mx.arc(cx,cx,r*sc,0,7);mx.stroke();}
+  mx.beginPath();mx.moveTo(cx,cx-oy*sc);
+  for(let i=0;i<=NR;i++){const a=rayA[i],d=rayD[i];mx.lineTo(cx-d*Math.sin(a)*sc,cx-(oy+d*Math.cos(a))*sc);}
+  mx.closePath();mx.fillStyle='rgba(255,60,60,.25)';mx.fill();mx.strokeStyle='#ff4040';mx.lineWidth=2;mx.stroke();
+  if(scan.on){mx.beginPath();mx.moveTo(cx,cx);for(let i=0;i<=SN;i++){const rel=scanW[i]-yaw,d=scanDd[i];mx.lineTo(cx-d*Math.sin(rel)*sc,cx-d*Math.cos(rel)*sc);}mx.closePath();mx.fillStyle='rgba(60,160,255,.38)';mx.fill();mx.strokeStyle='#6cc0ff';mx.lineWidth=2;mx.stroke();}
+  mx.fillStyle='#ffd24a';
+  for(let i=0;i<=NR;i++)if(rayH[i]){const a=rayA[i],d=rayD[i];mx.beginPath();mx.arc(cx-d*Math.sin(a)*sc,cx-(oy+d*Math.cos(a))*sc,3,0,7);mx.fill();}
+  mx.fillStyle='#e6ebf5';mx.beginPath();mx.moveTo(cx,cx-10);mx.lineTo(cx-7,cx+8);mx.lineTo(cx+7,cx+8);mx.closePath();mx.fill();
+  if(goal&&path&&path.length>1){
+    mx.strokeStyle='#3ddc84';mx.lineWidth=2.5;mx.setLineDash([6,5]);mx.beginPath();mx.moveTo(cx,cx);
+    for(let k=Math.min(wpI,path.length-1);k<path.length;k++){const a0=path[k].x-p.x,b0=path[k].z-p.z;mx.lineTo(cx-(-a0*s-b0*c)*sc,cx-(a0*c-b0*s)*sc);}
+    mx.stroke();mx.setLineDash([]);
+  }
+  if(goal){
+    const gx0=goal.x-p.x,gz0=goal.z-p.z;
+    let gx=cx-(-gx0*s-gz0*c)*sc,gy=cx-(gx0*c-gz0*s)*sc;
+    const d=Math.hypot(gx-cx,gy-cx);if(d>cx-8){const k=(cx-8)/d;gx=cx+(gx-cx)*k;gy=cx+(gy-cx)*k;}
+    mx.fillStyle='#3ddc84';mx.beginPath();mx.arc(gx,gy,6,0,7);mx.fill();
+  }
+}
+function drawBig(p,yaw){
+  const W=bigC.width,sc=W/(2*MH),cs=MC*sc;
+  bx.fillStyle='#0b1019';bx.fillRect(0,0,W,W);
+  for(let iz=0;iz<MN;iz++)for(let ix=0;ix<MN;ix++){const v=memo[iz*MN+ix];if(!v)continue;bx.fillStyle=v===2?'#ff9d3a':'#1c2a44';bx.fillRect(ix*cs,iz*cs,cs+0.5,cs+0.5);}
+  bx.strokeStyle='#ffffff14';bx.lineWidth=1;
+  for(let k=0;k<=2*MH;k++){bx.beginPath();bx.moveTo(k*sc,0);bx.lineTo(k*sc,W);bx.moveTo(0,k*sc);bx.lineTo(W,k*sc);bx.stroke();}
+  bx.beginPath();
+  for(let i=0;i<NR+2;i++){const X=(fanPos[i*3]+MH)*sc,Z=(fanPos[i*3+2]+MH)*sc;i?bx.lineTo(X,Z):bx.moveTo(X,Z);}
+  bx.closePath();bx.fillStyle='rgba(255,60,60,.28)';bx.fill();bx.strokeStyle='#ff4040';bx.lineWidth=2;bx.stroke();
+  bx.strokeStyle='#4cc2ff';bx.lineWidth=2;bx.setLineDash([8,6]);bx.strokeRect((MH-LIM)*sc,(MH-LIM)*sc,2*LIM*sc,2*LIM*sc);bx.setLineDash([]); // 맵 한계
+  if(scan.on){bx.beginPath();for(let i=0;i<SN+2;i++){const X=(scanPos[i*3]+MH)*sc,Z=(scanPos[i*3+2]+MH)*sc;i?bx.lineTo(X,Z):bx.moveTo(X,Z);}bx.closePath();bx.fillStyle='rgba(60,160,255,.4)';bx.fill();bx.strokeStyle='#6cc0ff';bx.lineWidth=2;bx.stroke();}
+  const rx=(p.x+MH)*sc,rz=(p.z+MH)*sc,c=Math.cos(yaw),s=-Math.sin(yaw);
+  if(goal){
+    const gx=(goal.x+MH)*sc,gz=(goal.z+MH)*sc;
+    bx.strokeStyle='#3ddc84';bx.lineWidth=3;
+    if(path&&path.length>1){bx.beginPath();bx.moveTo(rx,rz);for(let k=Math.min(wpI,path.length-1);k<path.length;k++)bx.lineTo((path[k].x+MH)*sc,(path[k].z+MH)*sc);bx.stroke();bx.fillStyle='#3ddc84';for(let k=1;k<path.length-1;k++){bx.beginPath();bx.arc((path[k].x+MH)*sc,(path[k].z+MH)*sc,3,0,7);bx.fill();}}
+    else{bx.setLineDash([6,6]);bx.beginPath();bx.moveTo(rx,rz);bx.lineTo(gx,gz);bx.stroke();bx.setLineDash([]);}
+    bx.fillStyle='#3ddc84';bx.beginPath();bx.arc(gx,gz,8,0,7);bx.fill();
+  }
+  bx.fillStyle='#e6ebf5';bx.beginPath();
+  bx.moveTo(rx+c*14,rz+s*14);bx.lineTo(rx-c*8-s*8,rz-s*8+c*8);bx.lineTo(rx-c*8+s*8,rz-s*8-c*8);bx.closePath();bx.fill();
+}
+const manualInput=()=>keys.KeyW||keys.KeyS||keys.KeyA||keys.KeyD||keys.KeyQ||keys.KeyE||keys.ArrowUp||keys.ArrowDown||keys.ArrowLeft||keys.ArrowRight||joy.f||joy.s||joy.t;
+/* ---------- A* 경로 계획: 로봇이 인식한 지도(memo) 기반, 장애물 30cm 팽창, 미탐색 공간은 통과 가능으로 가정 ---------- */
+let path=null,wpI=0,planT=0,avoidSide=0;
+const NN=MN*MN,gS=new Float32Array(NN),came=new Int32Array(NN),blk=new Uint8Array(NN),closed=new Uint8Array(NN);
+const toCell=(x,z)=>[clamp(Math.floor((x+MH)/MC),0,MN-1),clamp(Math.floor((z+MH)/MC),0,MN-1)];
+const cellXZ=(ix,iz)=>({x:(ix+0.5)*MC-MH,z:(iz+0.5)*MC-MH});
+function hpush(h,f,n){h.push([f,n]);let i=h.length-1;while(i>0){const q=(i-1)>>1;if(h[q][0]<=h[i][0])break;[h[q],h[i]]=[h[i],h[q]];i=q;}}
+function hpop(h){const t=h[0],l=h.pop();if(h.length){h[0]=l;let i=0;for(;;){const a=2*i+1,b=a+1;let m=i;if(a<h.length&&h[a][0]<h[m][0])m=a;if(b<h.length&&h[b][0]<h[m][0])m=b;if(m===i)break;[h[m],h[i]]=[h[i],h[m]];i=m;}}return t;}
+function los(a,b){
+  let x0=a%MN,z0=(a/MN)|0;const x1=b%MN,z1=(b/MN)|0;
+  const dx=Math.abs(x1-x0),dz=Math.abs(z1-z0),sx=x0<x1?1:-1,sz=z0<z1?1:-1;let e=dx-dz;
+  for(;;){if(blk[z0*MN+x0])return false;if(x0===x1&&z0===z1)return true;const e2=2*e;if(e2>-dz){e-=dz;x0+=sx;}if(e2<dx){e+=dx;z0+=sz;}}
+}
+function planPath(p,g){
+  blk.fill(0);const RI=3;
+  for(let iz=0;iz<MN;iz++)for(let ix=0;ix<MN;ix++){
+    if(memo[iz*MN+ix]!==2)continue;
+    blk[iz*MN+ix]=2;
+    for(let dz=-RI;dz<=RI;dz++)for(let dx=-RI;dx<=RI;dx++){
+      if(dx*dx+dz*dz>RI*RI)continue;const x=ix+dx,z=iz+dz;
+      if(x>=0&&z>=0&&x<MN&&z<MN){const q=z*MN+x;if(!blk[q])blk[q]=1;}
+    }
+  }
+  const [sx,sz]=toCell(p.x,p.z);
+  for(let dz=-RI;dz<=RI;dz++)for(let dx=-RI;dx<=RI;dx++){const x=sx+dx,z=sz+dz;if(x>=0&&z>=0&&x<MN&&z<MN&&blk[z*MN+x]===1)blk[z*MN+x]=0;} // 현재 위치 주변 팽창은 해제(탈출용)
+  let [gx,gz]=toCell(g.x,g.z);
+  if(blk[gz*MN+gx]){
+    let found=false;
+    for(let r=1;r<=15&&!found;r++)for(let dz=-r;dz<=r&&!found;dz++)for(let dx=-r;dx<=r;dx++){
+      if(Math.max(Math.abs(dx),Math.abs(dz))!==r)continue;const x=gx+dx,z=gz+dz;
+      if(x>=0&&z>=0&&x<MN&&z<MN&&!blk[z*MN+x]){gx=x;gz=z;found=true;break;}
+    }
+    if(!found)return null;
+  }
+  const S=sz*MN+sx,Gc=gz*MN+gx;
+  gS.fill(1e9);came.fill(-1);closed.fill(0);
+  const h=[];gS[S]=0;hpush(h,0,S);let ok=false;
+  const D=[[1,0,1],[-1,0,1],[0,1,1],[0,-1,1],[1,1,1.414],[1,-1,1.414],[-1,1,1.414],[-1,-1,1.414]];
+  while(h.length){
+    const [,n]=hpop(h);if(closed[n])continue;closed[n]=1;
+    if(n===Gc){ok=true;break;}
+    const nx=n%MN,nz=(n/MN)|0;
+    for(const [ddx,ddz,cc] of D){
+      const x=nx+ddx,z=nz+ddz;if(x<0||z<0||x>=MN||z>=MN)continue;
+      const q=z*MN+x;if(blk[q]||closed[q])continue;
+      if(ddx&&ddz&&(blk[nz*MN+x]||blk[z*MN+nx]))continue;
+      const ng=gS[n]+cc+(memo[q]===0?0.05:0);
+      if(ng<gS[q]){gS[q]=ng;came[q]=n;const hx=Math.abs(x-gx),hz=Math.abs(z-gz);hpush(h,ng+hx+hz-0.586*Math.min(hx,hz),q);}
+    }
+  }
+  if(!ok)return null;
+  const cells=[];for(let n=Gc;n!==-1;n=came[n])cells.push(n);cells.reverse();
+  const out=[cells[0]];let i=0;
+  while(i<cells.length-1){let j=cells.length-1;while(j>i+1&&!los(cells[i],cells[j]))j--;out.push(cells[j]);i=j;}
+  const pts=out.map(n=>cellXZ(n%MN,(n/MN)|0));
+  pts[0]={x:p.x,z:p.z};
+  const gc0=toCell(g.x,g.z);if(gc0[0]===gx&&gc0[1]===gz)pts[pts.length-1]={x:g.x,z:g.z};
+  return pts;
+}
+/* 충돌 감지 (빨강 표시용) */
+const hitFlags=new Uint8Array(8);let torsoHit=false,contactOK=true;
+function touching(col){let hit=false;world.contactPairsWith(col,o=>{if(hit)return;world.contactPair(col,o,m=>{if(m.numContacts()>0)hit=true;});});return hit;}
+function updateContacts(){
+  if(!contactOK)return;
+  try{torsoHit=touching(torsoCol);for(let k=0;k<8;k++)hitFlags[k]=touching(footCols[k])?1:0;}catch(e){contactOK=false;}
+}
+/* 정체 시 360° 탐색 (파란 부채꼴이 회전) */
+const SN=12,SW=Math.PI/3;
+const scanPos=new Float32Array((SN+2)*3),scanAttr=new THREE.BufferAttribute(scanPos,3);
+const sGeo=new THREE.BufferGeometry();sGeo.setAttribute('position',scanAttr);
+const sIdx=[];for(let i=0;i<SN;i++)sIdx.push(0,i+1,i+2);sGeo.setIndex(sIdx);
+const sMesh=new THREE.Mesh(sGeo,new THREE.MeshBasicMaterial({color:0x3aa0ff,transparent:true,opacity:.3,side:THREE.DoubleSide,depthWrite:false}));
+const sLGeo=new THREE.BufferGeometry();sLGeo.setAttribute('position',scanAttr);
+const sLine=new THREE.LineLoop(sLGeo,new THREE.LineBasicMaterial({color:0x6cc0ff}));
+sMesh.visible=sLine.visible=false;sMesh.frustumCulled=sLine.frustumCulled=false;scene.add(sMesh,sLine);
+const scan={on:false,a:0,base:0},scanW=new Float32Array(SN+1),scanDd=new Float32Array(SN+1),stuck={x:0,z:0,t:0,esc:false,yaw:0},esc={on:false,t:0,dir:0},turnHold={dir:0,t:0};let lastTurn=0;
+function endScan(){if(scan.on){scan.on=false;sMesh.visible=sLine.visible=false;}}
+function scanStep(p,dt){
+  scan.a+=dt*(2*Math.PI/2.6);
+  const c0=scan.base+scan.a,oy=p.y;
+  scanPos[0]=p.x;scanPos[1]=oy;scanPos[2]=p.z;
+  for(let i=0;i<=SN;i++){
+    const ang=c0-SW/2+SW*i/SN,dx=Math.cos(ang),dz=-Math.sin(ang);
+    const hit=world.castRay(new RAPIER.Ray({x:p.x,y:oy,z:p.z},{x:dx,y:0,z:dz}),RANGE,true,undefined,undefined,undefined,body,notLeg);
+    const t=hit?(hit.timeOfImpact??hit.toi):RANGE;
+    scanW[i]=ang;scanDd[i]=t;
+    scanPos[(i+1)*3]=p.x+dx*t;scanPos[(i+1)*3+1]=oy;scanPos[(i+1)*3+2]=p.z+dz*t;
+    markRay(p.x,p.z,dx,dz,t,hit);
+  }
+  scanAttr.needsUpdate=true;
+  if(scan.a>=2*Math.PI+SW){endScan();planT=0;avoidSide=0;stuck.t=0;stuck.x=p.x;stuck.z=p.z;} // 탐색 완료 → 경로 재탐색
+}
+function sideClear(){let l=0,r=0,nl=0,nr=0;for(let i=0;i<=NR;i++){if(rayA[i]>0){l+=rayD[i];nl++;}else{r+=rayD[i];nr++;}}return [l/Math.max(nl,1),r/Math.max(nr,1)];}
+function frontClear(){let f=RANGE;for(let i=0;i<=NR;i++)if(Math.abs(rayA[i])<0.35)f=Math.min(f,rayD[i]);return f;}
+function pickDir(l,r,dt){ // 한번 정한 회전 방향은 0.8초 유지 (좌우로 흔들리며 제자리에 멈추는 것 방지)
+  if(turnHold.t>0){turnHold.t-=dt;return turnHold.dir;}
+  turnHold.dir=l>r?1:-1;turnHold.t=0.8;return turnHold.dir;
+}
+function autopilot(p,yaw,dt){
+  if(Math.abs(auto.t)>0.3)lastTurn=Math.sign(auto.t);
+  auto.f=auto.s=auto.t=0;
+  if(!goal){path=null;endScan();stuck.t=0;stuck.esc=false;stuck.jumped=false;jumpPush=0;esc.on=false;return;}
+  if(manualInput()){goal=null;path=null;endScan();return;}
+  const distG=Math.hypot(goal.x-p.x,goal.z-p.z);
+  if(distG<0.12){goal=null;path=null;endScan();return;}
+  if(scan.on){scanStep(p,dt);return;}
+  if(Math.hypot(p.x-stuck.x,p.z-stuck.z)>0.15||Math.abs(angDiff(yaw,stuck.yaw))>0.6){stuck.x=p.x;stuck.z=p.z;stuck.yaw=yaw;stuck.t=0;stuck.esc=false;stuck.jumped=false;}
+  else{
+    stuck.t+=dt;
+    if(stuck.t>3){scan.on=true;scan.a=0;scan.base=yaw;sMesh.visible=sLine.visible=true;esc.on=false;return;} // 여전히 못 움직이면 360° 탐색
+    if(stuck.t>1.5&&stuck.esc&&!stuck.jumped&&!esc.on){stuck.jumped=true;doJump(Math.max(jumpH,0.22));jumpPush=0.9;} // 방향을 바꿔도 못 움직이면 앞으로 점프
+    if(stuck.t>1.5&&!stuck.esc&&!esc.on){
+      // 멈춤 감지: 센서로 좌우 여유를 확인하고 직전 회전의 반대 방향으로 회전
+      const [sl,sr]=sideClear();
+      let dir=-lastTurn||(sl>sr?1:-1);
+      if((dir>0?sl:sr)<0.3)dir=sl>sr?1:-1; // 반대쪽이 막혀 있으면 열린 쪽으로
+      esc.on=true;esc.t=1.6;esc.dir=dir;stuck.esc=true;avoidSide=dir;
+    }
+  }
+  if(esc.on){
+    esc.t-=dt;auto.t=esc.dir;auto.f=-0.15;
+    if(esc.t<=0||(esc.t<1.1&&frontClear()>0.7)){esc.on=false;planT=0;stuck.t=0;stuck.x=p.x;stuck.z=p.z;stuck.yaw=yaw;}
+    return;
+  }
+  if(jumpPush>0){jumpPush-=dt;auto.f=0.8;return;}
+  // 실시간 재계획: 0.3초마다 최신 지도로 경로를 다시 만든다
+  planT-=dt;
+  if(planT<=0){planT=0.3;path=planPath(p,goal);wpI=1;}
+  let tgt=goal;
+  if(path&&path.length>1){
+    while(wpI<path.length-1&&Math.hypot(path[wpI].x-p.x,path[wpI].z-p.z)<0.25)wpI++;
+    tgt=path[Math.min(wpI,path.length-1)];
+  }
+  const dx=tgt.x-p.x,dz=tgt.z-p.z,dist=Math.hypot(dx,dz);
+  const err=angDiff(Math.atan2(-dz,dx),yaw);
+  let front=RANGE,lc=0,rc=0,nl=0,nr=0;
+  for(let i=0;i<=NR;i++){const a=rayA[i],d=rayD[i];if(Math.abs(a)<0.35)front=Math.min(front,d);if(a>0){lc+=d;nl++;}else{rc+=d;nr++;}}
+  lc/=Math.max(nl,1);rc/=Math.max(nr,1);
+  // 장애물을 로봇 폭만큼 부풀려서(장애물 까지 거리 d에서 ±asin(R/d) 각도를 차단) 막히지 않은 방향만 후보로 삼음
+  const SAFE=1.0,R=0.2,lim=Math.min(SAFE,dist+0.15);
+  const blocked=new Uint8Array(NR+1);let anyObs=false;
+  for(let j=0;j<=NR;j++){
+    const dj=rayD[j];if(!rayH[j]||dj>=lim)continue;
+    anyObs=true;
+    const half=Math.asin(Math.min(1,R/Math.max(dj,R)));
+    for(let i=0;i<=NR;i++)if(Math.abs(rayA[i]-rayA[j])<half)blocked[i]=1;
+  }
+  if(!anyObs)avoidSide=0;
+  let best=null,bi=-1,bc=1e9;
+  for(let i=0;i<=NR;i++){
+    if(blocked[i])continue;
+    let cost=Math.abs(angDiff(rayA[i],err));
+    if(avoidSide&&Math.abs(rayA[i])>0.1&&Math.sign(rayA[i])!==avoidSide)cost+=0.6; // 한쪽으로 피하기 시작하면 유지 (좌우 떨림 방지)
+    if(cost<bc){bc=cost;best=rayA[i];bi=i;}
+  }
+  if(front<0.25){auto.f=-0.35;auto.t=pickDir(lc,rc,dt);return;}
+  if(best===null){auto.t=pickDir(lc,rc,dt);return;}
+  if(anyObs&&Math.abs(best)>0.1)avoidSide=Math.sign(best);
+  if(Math.abs(err)>0.7){auto.t=Math.sign(err);return;}
+  const cb=Math.min(rayD[Math.max(bi-1,0)],rayD[bi],rayD[Math.min(bi+1,NR)]);
+  auto.t=clamp(best*2.5,-1,1);
+  auto.f=clamp((cb-0.3)/0.6,0,1)*clamp((front-0.2)/0.5,0,1)*Math.max(0.2,1-Math.abs(best)*1.2)*Math.min(1,distG/0.5);
+}
+
+/* ---------- 카메라 ---------- */
+let camYaw=0.6,camPitch=0.45,camDist=1.3;
+const ptrs=new Map();let pinch=0;
+const pdist=()=>{const a=[...ptrs.values()];return Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y);};
+canvas.addEventListener('pointerdown',e=>{canvas.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});if(ptrs.size===2)pinch=pdist();});
+const pend=e=>{ptrs.delete(e.pointerId);pinch=0;};
+canvas.addEventListener('pointerup',pend);canvas.addEventListener('pointercancel',pend);
+canvas.addEventListener('pointermove',e=>{
+  const p=ptrs.get(e.pointerId);if(!p)return;
+  const dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;
+  if(ptrs.size===1){camYaw-=dx*0.006;camPitch=Math.min(1.4,Math.max(0.05,camPitch+dy*0.006));}
+  else if(ptrs.size===2){const d=pdist();if(pinch)camDist=Math.min(8,Math.max(0.4,camDist*pinch/d));pinch=d;}
+});
+canvas.addEventListener('wheel',e=>{camDist=Math.min(8,Math.max(0.4,camDist+e.deltaY*0.002));e.preventDefault();},{passive:false});
+const camTarget=new THREE.Vector3(0,0.15,0);
+
+/* ---------- 메인 루프 ---------- */
+let tilt={p:0,r:0},bodyTargetY=STAND,last=performance.now(),acc=0;
+const pv={x:0,z:0},acL={x:0,z:0};
+const STEP=1/60,clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();
+  const mw=miniCv.clientWidth,mh=miniCv.clientHeight;if(mw&&mh){miniR.setSize(mw,mh,false);miniCam.aspect=mw/mh;miniCam.updateProjectionMatrix();}}
+addEventListener('resize',resize);resize();
+
+function physics(dt){
+  const run=(keys.ShiftLeft||keys.ShiftRight||runOn)?1.6:1;
+  const fwd=clamp((keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0)+joy.f+auto.f,-1,1);
+  const str=clamp((keys.KeyE?1:0)-(keys.KeyQ?1:0)+joy.s+auto.s,-1,1);
+  const trn=clamp((keys.KeyA||keys.ArrowLeft?1:0)-(keys.KeyD||keys.ArrowRight?1:0)+joy.t+auto.t,-1,1);
+  const k=Math.min(1,dt*(8-6.5*inertia));
+  cmd.vx+=(fwd*0.4*speedMul*run-cmd.vx)*k;
+  cmd.vz+=(str*0.2*speedMul-cmd.vz)*k;
+  cmd.w +=(trn*1.4-cmd.w)*k;
+  const y=yawOf(),c=Math.cos(y),s=Math.sin(y),v=body.linvel();
+  const dx=c*cmd.vx+s*cmd.vz-v.x,dz=-s*cmd.vx+c*cmd.vz-v.z;
+  if(jump.state==='crouch'||jump.state==='land'){jump.t-=dt;if(jump.t<=0){if(jump.state==='crouch'){jump.state='air';jump.vy=Math.sqrt(2*9.81*jump.h);}else jump.state='idle';}}
+  let vyc;
+  if(jump.state==='air'){
+    vyc=jump.vy;jump.vy-=9.81*dt;
+    if(jump.vy<0&&body.translation().y<=bodyTargetY+0.005){jump.state='land';jump.t=0.15;vyc=0;}
+  }else vyc=clamp((bodyTargetY-body.translation().y)*14,-2,3);
+  body.setLinvel({x:v.x,y:vyc,z:v.z},true);
+  // 질량 2kg 기준 임펄스 제어: 최대 가속도 제한, 미끄러운 면에서는 추진력 감소 + 내리막으로 미끄러짐
+  muEff=footMu*(1-0.85*slipF);
+  const maxA=Math.min(10-8.8*inertia,muEff*9.81),maxD=maxA*dt,dl=Math.hypot(dx,dz),sc=dl>maxD?maxD/dl:1;
+  body.applyImpulse({x:BODY.mass*dx*sc-BODY.mass*9.81*SLOPE_SIN*slipF*dt,y:0,z:BODY.mass*dz*sc},true);
+  body.setAngvel({x:0,y:cmd.w,z:0},true);
+  world.step();
+}
+
+function frame(now){
+  const dt=Math.min((now-last)/1000,0.05);last=now;acc+=dt;
+  while(acc>=STEP){physics(STEP);acc-=STEP;}
+
+  const p=body.translation(),yaw=yawOf(),c=Math.cos(yaw),s=Math.sin(yaw);
+  rayTop=p.y+0.15;
+  const toWorld=(lx,lz)=>[p.x+c*lx+s*lz,p.z-s*lx+c*lz];
+
+  // 보행 위상
+  const sp=Math.hypot(cmd.vx,cmd.vz),act=Math.min(1,Math.hypot(sp,cmd.w*0.12)/0.06),D=gait.duty;
+  phase=(phase+dt*gait.freq*(0.6+0.4*Math.min(1,sp/0.4))*act)%1;
+
+  // 중립 발 위치 지면 높이 → 몸통 높이, 기울기, 미끄러움
+  let sl=0;
+  const g=legs.map(l=>{const h=groundAt(...toWorld(l.hx,l.hz));sl+=hitSlip?1:0;return h;});
+  slipF=sl/4;
+  const front=(g[0]+g[1])/2,rear=(g[2]+g[3])/2,left=(g[0]+g[2])/2,right=(g[1]+g[3])/2;
+  // 관성: 가속도에 따라 몸통이 기울어짐 (가속 시 앞으로, 제동 시 뒤로)
+  const vv=body.linvel(),axw=(vv.x-pv.x)/Math.max(dt,1e-3),azw=(vv.z-pv.z)/Math.max(dt,1e-3);pv.x=vv.x;pv.z=vv.z;
+  acL.x+=((c*axw-s*azw)-acL.x)*0.15;acL.z+=((s*axw+c*azw)-acL.z)*0.15;
+  const lean=0.4+inertia;
+  const tp=clamp(Math.atan2(front-rear,2*HX)*0.9-clamp(acL.x*0.03*lean,-.15,.15),-.45,.45);
+  const tr=clamp(-Math.atan2(right-left,2*HZ)*0.9+clamp(acL.z*0.03*lean,-.15,.15),-.35,.35);
+  const kt=Math.min(1,dt*8);
+  tilt.p+=(tp-tilt.p)*kt;tilt.r+=(tr-tilt.r)*kt;
+  // 바운스: 네 발이 함께 차고 올라 체공
+  let hop=0,rock=0;
+  if(gait.bound){const s2=Math.sin(2*Math.PI*phase);hop=Math.abs(s2)*stepH*0.6*act;rock=-s2*0.12*act;}
+  bodyTargetY=(g[0]+g[1]+g[2]+g[3])/4+STAND+hop-(jump.state==='crouch'?0.06:jump.state==='land'?0.04:0);
+
+  robot.position.set(p.x,p.y,p.z);
+  robot.rotation.set(tilt.r,yaw,tilt.p+rock);
+  robot.updateMatrixWorld(true);
+
+  legs.forEach((l,i)=>{
+    if(jump.state==='air'){ // 점프 중: 다리를 접어 올림
+      solveLeg(l,new THREE.Vector3(l.hx,HIP_Y-0.15,l.hz));
+      l.ft.material.color.setHex(0xff5d5d);$('f'+i).className='';return;
+    }
+    const ph=(phase+gait.off[i])%1;
+    let ax=(cmd.vx+cmd.w*l.hz)*D*0.5/gait.freq,az=(cmd.vz-cmd.w*l.hx)*D*0.5/gait.freq;
+    const al=Math.hypot(ax,az);if(al>0.07){ax*=0.07/al;az*=0.07/al;}
+    let u,lift=0;const stance=ph<D;
+    if(stance){u=1-2*(ph/D);}
+    else{const t=(ph-D)/(1-D),e=t*t*(3-2*t);u=-1+2*e;lift=Math.sin(Math.PI*t)*stepH*act*(gait.bound?0.8:1);}
+    const [wx,wz]=toWorld(l.hx+ax*u,l.hz+az*u);
+    const fy=groundAt(wx,wz)+FOOT_R+lift;
+    solveLeg(l,robot.worldToLocal(new THREE.Vector3(wx,fy,wz)));
+    const on=stance||act<0.05;
+    l.ft.material.color.setHex(on?0x111111:0xff5d5d);
+    $('f'+i).className=on?'g':'';
+  });
+
+  updateFan(p,yaw);
+  updateContacts();
+  lidar.rotation.y+=dt*(scan.on?14:3);lidarHead.material.emissive.setHex(scan.on?0x3aa0ff:0xff2a2a);
+  updateMini(dt,rock);
+  autopilot(p,yaw,dt);
+  drawMini(p,yaw);if(mapOv.classList.contains('on'))drawBig(p,yaw);
+  $('ap').textContent=goal?(scan.on?'주변 360° 탐색 중':('이동 중 '+Math.hypot(goal.x-p.x,goal.z-p.z).toFixed(1)+' m')):'꺼짐';
+
+  dyn.forEach(d=>{const t=d.b.translation(),q=d.b.rotation();d.m.position.set(t.x,t.y,t.z);d.m.quaternion.set(q.x,q.y,q.z,q.w);});
+  camTarget.lerp(new THREE.Vector3(p.x,p.y*0.7,p.z),Math.min(1,dt*6));
+  camera.position.set(
+    camTarget.x+camDist*Math.cos(camPitch)*Math.sin(camYaw),
+    camTarget.y+camDist*Math.sin(camPitch),
+    camTarget.z+camDist*Math.cos(camPitch)*Math.cos(camYaw));
+  camera.lookAt(camTarget);
+  sun.position.set(p.x+3,6,p.z+2);sun.target.position.set(p.x,0,p.z);
+  $('spd').textContent=Math.hypot(body.linvel().x,body.linvel().z).toFixed(2);
+  $('mu').textContent=muEff.toFixed(2);
+
+  renderer.render(scene,camera);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
